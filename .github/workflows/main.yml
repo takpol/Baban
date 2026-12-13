@@ -40,14 +40,15 @@ jobs:
 
           python3 -c '
           import re
-
           p1 = "app/src/main/java/com/black/arya/player/MusicPlayerManager.kt"
-          txt = open(p1, encoding="utf-8").read().replace("\r\n", "\n")
-          if "get()" in txt and "val isPlaying" in txt:
-              txt = re.sub(r"^\s*isPlaying\s*=\s*(true|false)\s*$", "", txt, flags=re.M)
-          else:
-              txt = re.sub(r"\bval\s+isPlaying\b", "var isPlaying", txt)
-          open(p1, "w", encoding="utf-8").write(txt)
+          lines = open(p1, encoding="utf-8").readlines()
+          new_lines = []
+          for line in lines:
+              # Hapus private set jika ada, dan ubah val isPlaying jadi var
+              line = line.replace("private set", "")
+              line = re.sub(r"\bval\s+isPlaying\b", "var isPlaying", line)
+              new_lines.append(line)
+          open(p1, "w", encoding="utf-8").writelines(new_lines)
 
           p2 = "app/src/main/java/com/black/arya/ui/fragment/SearchFragment.kt"
           txt2 = open(p2, encoding="utf-8").read().replace("\r\n", "\n")
