@@ -1,3 +1,4 @@
+
 name: Build Arya Music Native APK
 
 on:
@@ -38,8 +39,8 @@ jobs:
           PROJECT_DIR=$(dirname "$SETTINGS_FILE")
           cd "$PROJECT_DIR"
 
-          # 1. Perbaiki val isPlaying menjadi var isPlaying
-          sed -i 's/val isPlaying/var isPlaying/g' app/src/main/java/com/black/arya/player/MusicPlayerManager.kt
+          # 1. Ubah semua deklarasi val boolean/state di MusicPlayerManager.kt menjadi var
+          sed -i -E 's/\bval\b(\s+(isPlaying|isPreparing|currentIndex|currentTrack|mediaPlayer)\b)/var\1/g' app/src/main/java/com/black/arya/player/MusicPlayerManager.kt
 
           # 2. Perbaiki tanda kutip ganda di SearchFragment.kt baris 125
           sed -i 's/untuk "\$query"/untuk '\''\$query'\''/g' app/src/main/java/com/black/arya/ui/fragment/SearchFragment.kt
