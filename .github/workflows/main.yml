@@ -41,14 +41,13 @@ jobs:
           python3 -c '
           import re
           p1 = "app/src/main/java/com/black/arya/player/MusicPlayerManager.kt"
-          lines = open(p1, encoding="utf-8").readlines()
-          new_lines = []
-          for line in lines:
-              # Hapus private set jika ada, dan ubah val isPlaying jadi var
-              line = line.replace("private set", "")
-              line = re.sub(r"\bval\s+isPlaying\b", "var isPlaying", line)
-              new_lines.append(line)
-          open(p1, "w", encoding="utf-8").writelines(new_lines)
+          txt = open(p1, encoding="utf-8").read().replace("\r\n", "\n")
+          txt = re.sub(r"\bprivate\s+set\b", "", txt)
+          txt = re.sub(r"\bval\s+isPlaying\b", "var isPlaying", txt)
+          # Jika baris 98 masih meng-assign isPlaying yang pakai getter, komentari assignment-nya:
+          if "get()" in txt:
+              txt = re.sub(r"^(\s*)(isPlaying\s*=\s*(true|false))", r"\1// \2", txt, flags=re.M)
+          open(p1, "w", encoding="utf-8").write(txt)
 
           p2 = "app/src/main/java/com/black/arya/ui/fragment/SearchFragment.kt"
           txt2 = open(p2, encoding="utf-8").read().replace("\r\n", "\n")
