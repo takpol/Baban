@@ -39,11 +39,11 @@ jobs:
           cd "$PROJECT_DIR"
 
           python3 -c '
+          import re
           p1 = "app/src/main/java/com/black/arya/player/MusicPlayerManager.kt"
-          lines = open(p1, encoding="utf-8").readlines()
-          if len(lines) >= 98:
-              lines[97] = "// " + lines[97]
-          open(p1, "w", encoding="utf-8").writelines(lines)
+          txt = open(p1, encoding="utf-8").read().replace("\r\n", "\n")
+          txt = re.sub(r"^(\s*)(isPlaying\s*=[^=].*)$", r"\1// \2", txt, flags=re.M)
+          open(p1, "w", encoding="utf-8").write(txt)
 
           p2 = "app/src/main/java/com/black/arya/ui/fragment/SearchFragment.kt"
           txt2 = open(p2, encoding="utf-8").read().replace("\r\n", "\n")
