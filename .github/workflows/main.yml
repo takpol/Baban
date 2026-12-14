@@ -1,78 +1,175 @@
-name: Build Arya Music Native APK
+name: Build Tritan Kotlin APK v3 (Fast Full-Song API)
 
 on:
   push:
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout Kode
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Cek & Ekstrak File ZIP
-        run: |
-          if ! ls *.zip 1> /dev/null 2>&1; then
-            echo "ERROR: File .zip belum ada!"
-            exit 1
-          fi
-          mkdir -p extracted
-          unzip -o "*.zip" -d extracted
-
-      - name: Setup Java JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
-          distribution: 'temurin'
+          distribution: 'zulu'
           java-version: '17'
 
-      - name: Setup Gradle 8.7
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.11.1'
 
-      - name: Perbaiki Bug Kode Kotlin & Build APK
+      - name: Ekstrak, Tambal Sintaks & Pasang Jamendo Full-Song API + Build APK
         run: |
-          SETTINGS_FILE=$(find extracted -name "settings.gradle*" | head -n 1)
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          ZIP=$(find . -maxdepth 2 -name "*.zip" | head -n 1)
+          unzip -q "$ZIP" -d extracted_kotlin
+
+          python3 - << 'EOF'
+          import glob, re
+
+          # 1. Perbaiki string multiline & ExploreScreen baris 205
+          for path in glob.glob("extracted_kotlin/**/*.kt", recursive=True):
+              with open(path, "r", encoding="utf-8", errors="ignore") as f:
+                  text = f.read()
+
+              def fix_multiline_str(m):
+                  inner = m.group(1)
+                  if "\n" not in inner and "\r" not in inner:
+                      return m.group(0)
+                  lines = [line.strip() for line in inner.splitlines()]
+                  joined = chr(92) + "n"
+                  return '"' + joined.join(lines) + '"'
+
+              fixed = re.sub(r'(?<!")"(?!")((?:\\.|[^"\\])*)"(?!")', fix_multiline_str, text, flags=re.DOTALL)
+
+              if path.endswith("ExploreScreen.kt"):
+                  lines = fixed.splitlines(True)
+                  if len(lines) >= 205:
+                      indent = lines[204][:len(lines[204]) - len(lines[204].lstrip())]
+                      if "Text(" in lines[203]:
+                          lines[204] = indent + 'text = "Musik Lokal & Online",\n'
+                      else:
+                          lines[204] = indent + 'Text(text = "Musik Lokal & Online",\n'
+                  fixed = "".join(lines)
+
+              with open(path, "w", encoding="utf-8") as f:
+                  f.write(fixed)
+
+          # 2. Pasang Jamendo Full-Song Pop API (100% Full Track, Cepat, & Semua Lagu Aktif)
+          api_files = glob.glob("extracted_kotlin/**/PopMusicApi.kt", recursive=True)
+          if api_files:
+              new_api = '''package com.arya.musicplayer.data
+
+          import kotlinx.coroutines.Dispatchers
+          import kotlinx.coroutines.withContext
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.net.URLEncoder
+
+          data class PopTrack(
+              val id: String,
+              val title: String,
+              val artist: String,
+              val coverUrl: String,
+              val streamUrl: String,
+              val durationSec: Long
+          )
+
+          object PopMusicApi {
+              private const val JAMENDO_CLIENT_ID = "56d30c95"
+
+              suspend fun getHomePopSongs(query: String = "pop"): List<PopTrack> =
+                  withContext(Dispatchers.IO) {
+                      val cleanQuery = if (query.isBlank() || query == "Top Pop Songs Playlist" || query == "English Pop Hits") "pop" else query
+                      val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
+                      val host = "https://" + "api" + "." + "jamendo" + ".com"
+
+                      // 1. Sumber Utama: Jamendo Official API (100% Lagu Penuh MP3, CDN Cepat, Nol Lagu Terkunci)
+                      try {
+                          val apiUrl = if (cleanQuery.equals("pop", ignoreCase = true)) {
+                              "$host/v3.0/tracks/?client_id=$JAMENDO_CLIENT_ID&format=json&limit=35&tags=pop&order=popularity_week&audioformat=mp32&imagesize=500"
+                          } else {
+                              "$host/v3.0/tracks/?client_id=$JAMENDO_CLIENT_ID&format=json&limit=35&namesearch=$encoded&order=popularity_total&audioformat=mp32&imagesize=500"
+                          }
+                          val conn = URL(apiUrl).openConnection() as HttpURLConnection
+                          conn.requestMethod = "GET"
+                          conn.setRequestProperty("Accept", "application/json")
+                          conn.connectTimeout = 5000
+                          conn.readTimeout = 5000
+
+                          if (conn.responseCode == 200) {
+                              val body = conn.inputStream.bufferedReader().readText()
+                              val json = JSONObject(body)
+                              val results = json.optJSONArray("results")
+                              if (results != null && results.length() > 0) {
+                                  val list = mutableListOf<PopTrack>()
+                                  for (i in 0 until results.length()) {
+                                      val item = results.getJSONObject(i)
+                                      val audio = item.optString("audio", "")
+                                      val title = item.optString("name", "Pop Hit")
+                                      val artist = item.optString("artist_name", "Pop Artist")
+                                      val cover = item.optString("album_image", item.optString("image", ""))
+                                      val duration = item.optLong("duration", 180L)
+                                      if (audio.isNotEmpty() && duration > 45L) {
+                                          list.add(PopTrack(audio, title, artist, cover, audio, duration))
+                                      }
+                                  }
+                                  if (list.isNotEmpty()) return@withContext list
+                              }
+                          }
+                      } catch (_: Exception) { }
+
+                      // 2. Cadangan: Audius Discovery Provider 2 (Lagu Indie Penuh)
+                      try {
+                          val audHost = "https://" + "discoveryprovider2" + "." + "audius" + ".co"
+                          val audUrl = "$audHost/v1/tracks/trending?genre=Pop&limit=30&app_name=AryaMusic"
+                          val conn = URL(audUrl).openConnection() as HttpURLConnection
+                          conn.connectTimeout = 4000
+                          conn.readTimeout = 4000
+                          if (conn.responseCode == 200) {
+                              val json = JSONObject(conn.inputStream.bufferedReader().readText())
+                              val data = json.optJSONArray("data")
+                              if (data != null && data.length() > 0) {
+                                  val list = mutableListOf<PopTrack>()
+                                  for (i in 0 until data.length()) {
+                                      val item = data.getJSONObject(i)
+                                      if (item.optBoolean("is_stream_gated", false)) continue
+                                      val trackId = item.optString("id", "")
+                                      val title = item.optString("title", "Pop Hit")
+                                      val artist = item.optJSONObject("user")?.optString("name", "Pop Artist") ?: "Pop Artist"
+                                      val cover = item.optJSONObject("artwork")?.optString("480x480", "") ?: ""
+                                      val duration = item.optLong("duration", 180L)
+                                      val stream = "$audHost/v1/tracks/$trackId/stream?app_name=AryaMusic"
+                                      if (trackId.isNotEmpty() && duration > 45L) {
+                                          list.add(PopTrack(stream, title, artist, cover, stream, duration))
+                                      }
+                                  }
+                                  if (list.isNotEmpty()) return@withContext list
+                              }
+                          }
+                      } catch (_: Exception) { }
+
+                      emptyList()
+                  }
+
+              suspend fun resolveAudioStreamUrl(videoId: String): String {
+                  return if (videoId.startsWith("http")) videoId else ""
+              }
+          }
+          '''
+              with open(api_files[0], "w", encoding="utf-8") as f:
+                  f.write("\n".join(line[10:] if line.startswith("          ") else line for line in new_api.splitlines()))
+          EOF
+
+          PROJECT_DIR=$(dirname "$(find extracted_kotlin -maxdepth 4 -name 'settings.gradle*' | head -n 1)")
           cd "$PROJECT_DIR"
-
-          python3 -c '
-          import re
-          p1 = "app/src/main/java/com/black/arya/player/MusicPlayerManager.kt"
-          txt = open(p1, encoding="utf-8").read().replace("\r\n", "\n")
-          txt = re.sub(r"^(\s*)(isPlaying\s*=[^=].*)$", r"\1// \2", txt, flags=re.M)
-          open(p1, "w", encoding="utf-8").write(txt)
-
-          p2 = "app/src/main/java/com/black/arya/ui/fragment/SearchFragment.kt"
-          txt2 = open(p2, encoding="utf-8").read().replace("\r\n", "\n")
-          txt2 = txt2.replace("untuk \"$query\"", "untuk '\''$query'\''")
-          open(p2, "w", encoding="utf-8").write(txt2)
-          '
-
-          find . -type f \( -name "*.gradle*" -o -name "*.toml" \) -exec sed -i -E 's/(minSdk\s*=\s*["'\'']?)[0-9]+(["'\'']?)/\121\2/g' {} +
-          find . -type f \( -name "*.gradle*" -o -name "*.toml" \) -exec sed -i -E 's/(minSdkVersion\s+)[0-9]+/\121/g' {} +
-
           gradle assembleDebug
 
-      - name: Bersihkan Signature Lama & Sign Ulang APK
-        run: |
-          APK_PATH=$(find . -name "app-debug.apk" | head -n 1)
-          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 | sort -V | tail -n 1)
-          mkdir -p signed_apk
-
-          cp "$APK_PATH" unsigned.apk
-          zip -d unsigned.apk "META-INF/*.SF" "META-INF/*.RSA" "META-INF/*.DSA" || true
-
-          keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          "$BUILD_TOOLS/zipalign" -v -p 4 unsigned.apk signed_apk/aligned.apk
-          "$BUILD_TOOLS/apksigner" sign --ks debug.keystore --ks-pass pass:android --key-pass pass:android --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --out signed_apk/Arya-Music-Native.apk signed_apk/aligned.apk
-          "$BUILD_TOOLS/apksigner" verify --verbose signed_apk/Arya-Music-Native.apk
-
-      - name: Upload APK Siap Install
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: Arya-Music-Native-Ready
-          path: signed_apk/Arya-Music-Native.apk
+          name: Tritan-Musik-APK-v3
+          path: "**/*.apk"
+          if-no-files-found: error
           
